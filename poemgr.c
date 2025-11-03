@@ -343,13 +343,17 @@ int main(int argc, char *argv[])
 
 	ctx.profile = profile;
 
-	/* Load port settings (requires selected profile) */
-	ret = poemgr_load_port_settings(&ctx, uci_ctx);
-	if (ret)
-		exit(1);
-
 	/* Call profile init routine */
 	if (profile->init(&ctx))
+		exit(1);
+
+	/* allocate as many ports as we need for this device */
+	ctx.ports = malloc(sizeof(*ctx.ports) * ctx.profile->num_ports);
+	memset(ctx.ports, 0, sizeof(*ctx.ports) * ctx.profile->num_ports);
+
+	/* Load port settings (requires selected profile, known number of ports) */
+	ret = poemgr_load_port_settings(&ctx, uci_ctx);
+	if (ret)
 		exit(1);
 
 	/* check which action we are supposed to perform */
@@ -374,6 +378,7 @@ int main(int argc, char *argv[])
 	}
 
 	profile->destroy(&ctx);
+	free(ctx.ports);
 
 	if (uci_ctx)
 		uci_free_context(uci_ctx);

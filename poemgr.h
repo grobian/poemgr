@@ -5,7 +5,6 @@
 #include <time.h>
 #include <stdint.h>
 
-#define POEMGR_MAX_PORTS	28
 #define POEMGR_MAX_PSE_CHIPS	2
 
 #define POEMGR_MAX_METRICS		10
@@ -86,7 +85,7 @@ struct poemgr_settings {
 
 struct poemgr_ctx {
 	struct poemgr_settings settings;
-	struct poemgr_port ports[POEMGR_MAX_PORTS];
+	struct poemgr_port *ports;
 	struct poemgr_profile *profile;
 
 	struct poemgr_input_status input_status;
