@@ -2,6 +2,8 @@
 
 
 OUT:=poemgr
+OBJ += bcm59xxx.o
+OBJ += bcm59xxxpoe.o
 OBJ += common.o
 OBJ += ip8008.o
 OBJ += pd69104.o

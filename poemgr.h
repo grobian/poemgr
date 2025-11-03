@@ -4,6 +4,7 @@
 
 #include <time.h>
 #include <stdint.h>
+#include <stdbool.h>
 
 #define POEMGR_MAX_PSE_CHIPS	2
 
@@ -37,6 +38,9 @@ enum poemgr_metric_type {
 	POEMGR_METRIC_INT32,
 	POEMGR_METRIC_UINT32,
 	POEMGR_METRIC_STRING,
+	POEMGR_METRIC_FLOAT,
+	POEMGR_METRIC_BOOLEAN,
+	POEMGR_METRIC_STRINGP,
 
 	POEMGR_METRIC_END,
 };
@@ -45,6 +49,10 @@ struct poemgr_port_settings {
 	char *name;
 	int disabled;
 	int pse_port;
+	int power;       /* budget */
+	char *pwrtpe;    /* class */
+	char *priority;  /* low, norm, high, crit */
+
 };
 
 struct poemgr_port_status {
@@ -80,6 +88,11 @@ struct poemgr_output_status {
 struct poemgr_settings {
 	int disabled;
 	int power_budget;
+	int power_guard;
+	int default_enabled;     /* enable all ports by default */
+	int default_power;       /* power to use when default_enable */
+	char *default_priority;  /* low, norm, high, crit */
+	char *default_pwrtpe;    /* PoE, PoE+, 802.3at, etc */
 	char *profile;
 };
 
@@ -99,6 +112,9 @@ struct poemgr_metric {
 		char val_char[256];
 		int32_t val_int32;
 		uint32_t val_uint32;
+		float val_float;
+		bool val_bool;
+		const char *val_strp;
 	};
 };
 

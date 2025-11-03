@@ -12,11 +12,13 @@
 extern struct poemgr_profile poemgr_profile_psx10;
 extern struct poemgr_profile poemgr_profile_psx28;
 extern struct poemgr_profile poemgr_profile_uswflex;
+extern struct poemgr_profile poemgr_profile_bcmpoe;
 
 static struct poemgr_profile *poemgr_profiles[] = {
 	&poemgr_profile_psx10,
 	&poemgr_profile_psx28,
 	&poemgr_profile_uswflex,
+	&poemgr_profile_bcmpoe,
 	NULL
 };
 
@@ -29,7 +31,7 @@ static int uci_lookup_option_int(struct uci_context* uci, struct uci_section* s,
 
 static int poemgr_load_port_settings(struct poemgr_ctx *ctx, struct uci_context *uci_ctx)
 {
-	const char *disabled, *port, *name;
+	const char *disabled, *port, *name, *pwrtpe, *priority;
 	struct uci_package *package;
 	struct uci_element *e;
 	struct uci_section *s;
@@ -52,6 +54,8 @@ static int poemgr_load_port_settings(struct poemgr_ctx *ctx, struct uci_context 
 		port = uci_lookup_option_string(uci_ctx, s, "port");
 		name = uci_lookup_option_string(uci_ctx, s, "name");
 		disabled = uci_lookup_option_string(uci_ctx, s, "disabled");
+		pwrtpe = uci_lookup_option_string(uci_ctx, s, "poetype");
+		priority = uci_lookup_option_string(uci_ctx, s, "priority");
 
 		if (!port) {
 			ret = 1;
@@ -70,6 +74,11 @@ static int poemgr_load_port_settings(struct poemgr_ctx *ctx, struct uci_context 
 
 		ctx->ports[port_idx].settings.name =  name ? strdup(name) : strdup(port);
 		ctx->ports[port_idx].settings.disabled = disabled ? !!atoi(disabled) : 0;
+		ctx->ports[port_idx].settings.power =
+			uci_lookup_option_int(uci_ctx, s, "power");
+		ctx->ports[port_idx].settings.pwrtpe = pwrtpe ? strdup(pwrtpe) : NULL;
+		ctx->ports[port_idx].settings.priority =
+			priority ? strdup(priority) : NULL;
 	}
 out:
 	return ret;
@@ -100,6 +109,7 @@ int poemgr_load_settings(struct poemgr_ctx *ctx, struct uci_context *uci_ctx)
 
 	ctx->settings.disabled = !!(uci_lookup_option_int(uci_ctx, section, "disabled") > 0);
 	ctx->settings.power_budget = uci_lookup_option_int(uci_ctx, section, "power_budget");
+	ctx->settings.power_guard = uci_lookup_option_int(uci_ctx, section, "power_guard");
 
 	s = uci_lookup_option_string(uci_ctx, section, "profile");
 	if (!s) {
@@ -108,6 +118,17 @@ int poemgr_load_settings(struct poemgr_ctx *ctx, struct uci_context *uci_ctx)
 	}
 
 	ctx->settings.profile = strdup(s);
+
+	ctx->settings.default_enabled =
+		!!(uci_lookup_option_int(uci_ctx, section, "default_enabled") > 0);
+	ctx->settings.default_power =
+		uci_lookup_option_int(uci_ctx, section, "default_power");
+	s = uci_lookup_option_string(uci_ctx, section, "default_priority");
+	if (s != NULL)
+		ctx->settings.default_priority = strdup(s);
+	s = uci_lookup_option_string(uci_ctx, section, "default_poetype");
+	if (s != NULL)
+		ctx->settings.default_pwrtpe = strdup(s);
 
 out:
 	return ret;
@@ -222,6 +243,15 @@ int poemgr_show(struct poemgr_ctx *ctx)
 					case POEMGR_METRIC_STRING:
 						json_object_object_add(port_obj, port_metric_buf.name, json_object_new_string(port_metric_buf.val_char));
 						break;
+					case POEMGR_METRIC_FLOAT:
+						json_object_object_add(port_obj, port_metric_buf.name, json_object_new_double((double)port_metric_buf.val_float));
+						break;
+					case POEMGR_METRIC_BOOLEAN:
+						json_object_object_add(port_obj, port_metric_buf.name, json_object_new_boolean(port_metric_buf.val_bool));
+						break;
+					case POEMGR_METRIC_STRINGP:
+						json_object_object_add(port_obj, port_metric_buf.name, json_object_new_string(port_metric_buf.val_strp));
+						break;
 					default:
 						ret = 1;
 						goto out;
@@ -246,15 +276,13 @@ int poemgr_show(struct poemgr_ctx *ctx)
 
 		json_object_object_add(pse_obj, "model", json_object_new_string(pse_chip->model));
 
-		for (int j = 0; j < pse_chip->num_metrics; j++) {
-			ret = pse_chip->export_metric(pse_chip, &metric_buf, j);
+		metric_buf.type = POEMGR_METRIC_INT32;
+		for (metric = 0; metric_buf.type != POEMGR_METRIC_END; metric++) {
+			ret = pse_chip->export_metric(pse_chip, &metric_buf, metric);
 			if (ret) {
 				fprintf(stderr, "Error exporting metrics from chip\n");
 				goto out;
 			}
-			// Break early if metric end is reached before num_metrics
-			if (metric_buf.type == POEMGR_METRIC_END)
-				break;
 
 			/* ToDo handle memory in case of error */
 			switch (metric_buf.type) {
@@ -268,7 +296,19 @@ int poemgr_show(struct poemgr_ctx *ctx)
 				case POEMGR_METRIC_STRING:
 					json_object_object_add(pse_obj, metric_buf.name, json_object_new_string(metric_buf.val_char));
 					break;
+				case POEMGR_METRIC_FLOAT:
+					json_object_object_add(pse_obj, metric_buf.name, json_object_new_double((double)metric_buf.val_float));
+					break;
+				case POEMGR_METRIC_BOOLEAN:
+					json_object_object_add(pse_obj, metric_buf.name, json_object_new_boolean(metric_buf.val_bool));
+					break;
+				case POEMGR_METRIC_STRINGP:
+					json_object_object_add(pse_obj, metric_buf.name, json_object_new_string(metric_buf.val_strp));
+					break;
+				case POEMGR_METRIC_END:
+					break;
 				default:
+					/* unhandled type */
 					ret = 1;
 					goto out;
 			}
@@ -327,8 +367,10 @@ int main(int argc, char *argv[])
 
 	/* Load settings */
 	ret = poemgr_load_settings(&ctx, uci_ctx);
-	if (ret)
+	if (ret) {
+		fprintf(stderr, "poemgr: failed to load settings\n");
 		exit(1);
+	}
 
 	/* Select profile */
 	for (i = 0; poemgr_profiles[i]; i++) {
@@ -338,14 +380,18 @@ int main(int argc, char *argv[])
 			break;
 	}
 
-	if (profile == NULL)
+	if (profile == NULL) {
+		fprintf(stderr, "poemgr: need to set a valid profile\n");
 		exit(1);
+	}
 
 	ctx.profile = profile;
 
 	/* Call profile init routine */
-	if (profile->init(&ctx))
+	if (profile->init(&ctx)) {
+		fprintf(stderr, "poemgr: failed to call profile init\n");
 		exit(1);
+	}
 
 	/* allocate as many ports as we need for this device */
 	ctx.ports = malloc(sizeof(*ctx.ports) * ctx.profile->num_ports);
@@ -353,8 +399,10 @@ int main(int argc, char *argv[])
 
 	/* Load port settings (requires selected profile, known number of ports) */
 	ret = poemgr_load_port_settings(&ctx, uci_ctx);
-	if (ret)
+	if (ret) {
+		fprintf(stderr, "poemgr: failed to load port settings\n");
 		exit(1);
+	}
 
 	/* check which action we are supposed to perform */
 	if (argc > 1)
